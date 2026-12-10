@@ -29,24 +29,26 @@
           size="80"
           width="8"
           :color="usabilityColor"
-          :aria-label="`${$t('Dashboard.cards.generalUsability')}: ${usabilityPercentage}%`"
+          :aria-label="`${$t('Dashboard.cards.generalUsability')}: ${usabilityLabel}`"
         >
-          <span class="text-h5 font-weight-bold"
-            >{{ usabilityPercentage }}%</span
-          >
+          <span class="text-h5 font-weight-bold">{{ usabilityLabel }}</span>
         </v-progress-circular>
       </div>
 
       <!-- Status text -->
       <div class="text-center">
         <div
+          v-if="usabilityStatusText"
           class="usability-status text-body-2 font-weight-medium"
           :class="usabilityStatusClass"
         >
           {{ usabilityStatusText }}
         </div>
-        <div class="text-caption text-grey-darken-1 mt-1">
-          {{ $t('Dashboard.cards.basedOn') }} {{ participantsCount }}
+        <div
+          v-if="evaluationsCount > 0"
+          class="text-caption text-grey-darken-1 mt-1"
+        >
+          {{ $t('Dashboard.cards.basedOn') }} {{ evaluationsCount }}
           {{ $t('Dashboard.cards.evaluations') }}
         </div>
       </div>
@@ -59,6 +61,10 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { statistics, finalResult } from '@/ux/Heuristic/utils/statistics'
+import {
+  HEURISTIC_ANSWER_MODE,
+  resolveHeuristicAnswerMode,
+} from '@/ux/Heuristic/utils/heuristicAnswerMode'
 
 const props = defineProps({
   test: {
@@ -78,19 +84,31 @@ const navigateToAnswers = () => {
 }
 
 // Computed properties
-const usabilityPercentage = computed(() => {
-  const evaluatorResults = statistics()
+// Same evaluator results as the Results page: one per evaluator who answered.
+const usabilityResult = computed(() => finalResult(statistics()))
 
-  const result = finalResult(evaluatorResults)
+const evaluationsCount = computed(() => usabilityResult.value.evaluators)
 
-  return Number.parseFloat(result.average) || 0
-})
+// The percentage compares answers with the study's answer options, so there is
+// only a score when evaluators pick from those options (not with frequency and
+// severity or weights) and someone has answered.
+const hasScore = computed(
+  () =>
+    evaluationsCount.value > 0 &&
+    resolveHeuristicAnswerMode(props.test) ===
+      HEURISTIC_ANSWER_MODE.CUSTOM_OPTIONS,
+)
 
-const participantsCount = computed(() => {
-  return props.test?.cooperators?.length || 0
-})
+const usabilityPercentage = computed(() =>
+  hasScore.value ? Number.parseFloat(usabilityResult.value.average) || 0 : 0,
+)
+
+const usabilityLabel = computed(() =>
+  hasScore.value ? `${usabilityPercentage.value}%` : '—',
+)
 
 const usabilityColor = computed(() => {
+  if (!hasScore.value) return 'grey'
   const percentage = usabilityPercentage.value
   if (percentage >= 80) return 'success'
   if (percentage >= 60) return 'warning'
@@ -98,6 +116,10 @@ const usabilityColor = computed(() => {
 })
 
 const usabilityStatusText = computed(() => {
+  if (evaluationsCount.value === 0) {
+    return t('Dashboard.cards.waitingForParticipants')
+  }
+  if (!hasScore.value) return ''
   const percentage = usabilityPercentage.value
   if (percentage >= 80) return t('Dashboard.cards.excellentUsability')
   if (percentage >= 60) return t('Dashboard.cards.acceptableUsability')
@@ -105,6 +127,7 @@ const usabilityStatusText = computed(() => {
 })
 
 const usabilityStatusClass = computed(() => {
+  if (!hasScore.value) return 'text-grey-darken-1'
   const percentage = usabilityPercentage.value
   if (percentage >= 80) return 'text-success'
   if (percentage >= 60) return 'text-warning'
